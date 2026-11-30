@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ASTM Datalogger - Test Mode</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #1a1a2e; color: #fff; padding: 20px; }
+        .card { background: #16213e; padding: 15px; border-radius: 8px; margin-bottom: 10px; }
+        .btn { padding: 10px 20px; font-weight: bold; border: none; cursor: pointer; border-radius: 5px; margin-right: 10px; }
+        .btn-start { background-color: #28a745; color: white; }
+        .btn-stop { background-color: #dc3545; color: white; }
+    </style>
+</head>
+<body>
+    <h1>🧪 ASTM Datalogger - Isolated Test Dashboard</h1>
+    
+    <div class="card">
+        <button class="btn btn-start" onclick="setRecording(1)">START TEST RECORDING</button>
+        <button class="btn btn-stop" onclick="setRecording(0)">STOP TEST RECORDING</button>
+        <span id="rec-status">Status: --</span>
+    </div>
+
+    <div class="card">
+        <h3>Latest Telemetry Sample</h3>
+        <p><b>Device ID:</b> <span id="dev-id">-</span></p>
+        <p><b>Pressure:</b> <span id="press">-</span> inH2O</p>
+        <p><b>Battery:</b> <span id="bat">-</span> V | <b>Temp:</b> <span id="temp">-</span> °C | <b>RH:</b> <span id="rh">-</span> %</p>
+        <p><b>Draw Wire Ch0:</b> <span id="dw0">-</span> in</p>
+    </div>
+
+    <script>
+        function setRecording(state) {
+            const url = state === 1 ? '/api/start' : '/api/stop';
+            fetch(url, { method: 'POST' }).then(r => r.json()).then(d => alert(d.message));
+        }
+
+        setInterval(() => {
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(data => {
+                    document.getElementById('rec-status').innerText = data.is_recording ? "🔴 RECORDING..." : "⚪ STANDBY";
+                    if (data.last_sample) {
+                        const s = data.last_sample;
+                        document.getElementById('dev-id').innerText = s.device_id;
+                        document.getElementById('press').innerText = s.pressure_inh2o;
+                        document.getElementById('bat').innerText = s.battery_v;
+                        document.getElementById('temp').innerText = s.temperature_c;
+                        document.getElementById('rh').innerText = s.humidity_pct;
+                        if (s.encoders && s.encoders.length > 0) {
+                            document.getElementById('dw0').innerText = s.encoders[0];
+                        }
+                    }
+                });
+        }, 1000);
+    </script>
+</body>
+</html>

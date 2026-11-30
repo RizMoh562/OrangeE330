@@ -1,0 +1,13 @@
+[Unit]
+Description=ASTM E330 Datalogger Flask API Service (Gunicorn)
+After=network.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/server
+ExecStart=/home/orangepi/server/virtu/bin/gunicorn --workers 2 --bind 127.0.0.1:5000 wsgi:app
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

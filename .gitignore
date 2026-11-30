@@ -1,0 +1,27 @@
+# Python virtual environment
+virtu/
+venv/
+*.venv/
+
+# SQLite3 database files (generated dynamically at runtime)
+*.db
+*.sqlite3
+datalogger.db
+
+# Dynamic CSV reports generated on the server
+*.csv
+exports/
+
+# Python compiled bytecode and cache folders
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Operating system metadata files
+.DS_Store
+Thumbs.db
+
+# IDE and code editor configuration folders
+.vscode/
+.idea/

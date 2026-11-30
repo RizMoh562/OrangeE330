@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASTM E330 Structural Testing Datalogger</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { background-color: #121212; color: #e0e0e0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card-custom { background-color: #1e1e1e; border: 1px solid #333; border-radius: 8px; margin-bottom: 20px; }
+        .badge-status { font-size: 0.9rem; padding: 8px 12px; }
+        .chart-container { position: relative; height: 280px; width: 100%; }
+        .chart-container-large { position: relative; height: 440px; width: 100%; }
+        .service-dot { height: 10px; width: 10px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+        .dot-active { background-color: #28a745; box-shadow: 0 0 8px #28a745; }
+        .dot-inactive { background-color: #dc3545; box-shadow: 0 0 8px #dc3545; }
+        
+        /* Letras y números de los canales de deflexión más grandes */
+        .ch-box { background: #2a2a2a; border-radius: 6px; padding: 8px 12px; font-size: 1.15rem; }
+        .ch-disconnected { background: #3d1414; border: 1px solid #dc3545; font-size: 1.15rem; }
+        
+        .live-channels-container { max-height: 420px; overflow-y: auto; }
+        .nav-tabs .nav-link { color: #aaa; border: none; font-weight: bold; }
+        .nav-tabs .nav-link.active { color: #0dcaf0; background-color: #1e1e1e; border-bottom: 3px solid #0dcaf0; }
+        
+        .recording-pulse {
+            animation: pulse-red 1.5s infinite;
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(220, 53, 69, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom border-secondary">
+        <div>
+            <h2 class="text-light m-0">ASTM E330 Structural Test Datalogger</h2>
+            <small class="text-secondary">Orange Pi Zero 2W Master Node</small>
+        </div>
+        <div class="d-flex gap-2 align-items-center">
+            <span id="daisy-badge" class="badge bg-secondary badge-status">⚪ SINGLE (12 Ch)</span>
+            <span id="uart-badge" class="badge bg-secondary badge-status">📡 CHECKING UART...</span>
+            <span id="rec-badge" class="badge bg-secondary badge-status">⚪ STANDBY</span>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-4" id="mainTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="overview-tab" data-bs-toggle="tab" data-bs-target="#overview" type="button" role="tab">📊 Main Dashboard</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="calibration-tab" data-bs-toggle="tab" data-bs-target="#calibration" type="button" role="tab">⚙️ Encoder Calibration</button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="mainTabsContent">
+        <div class="tab-pane fade show active" id="overview" role="tabpanel">
+            <div class="row">
+                <div class="col-lg-4">
+                    <div class="card card-custom p-3">
+                        <div class="d-flex justify-content-between align-items-center border-bottom border-secondary pb-2 mb-2">
+                            <h5 class="text-info m-0">🛠️ Services Health</h5>
+                            <button class="btn btn-outline-warning btn-sm fw-bold" onclick="restartServices()">🔄 Restart</button>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center my-1">
+                            <small class="text-light">UART Ingestion Daemon:</small>
+                            <small id="srv-ingest" class="fw-bold text-light"><span class="service-dot dot-inactive"></span>OFFLINE</small>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center my-1">
+                            <small class="text-light">Web API Engine:</small>
+                            <small id="srv-api" class="fw-bold text-light"><span class="service-dot dot-active"></span>ONLINE</small>
+                        </div>
+                    </div>
+
+                    <div class="card card-custom p-3">
+                        <h5 class="text-info border-bottom border-secondary pb-2">📋 Test Session Information</h5>
+                        <form id="session-form">
+                            <div class="mb-2">
+                                <label class="form-label small">Test #:</label>
+                                <input type="text" id="test_number" class="form-control form-control-sm bg-dark text-light border-secondary" value="TEST-01">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Client Name:</label>
+                                <input type="text" id="client_name" class="form-control form-control-sm bg-dark text-light border-secondary" value="Acme Testing Corp">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Job Number (#):</label>
+                                <input type="text" id="job_number" class="form-control form-control-sm bg-dark text-light border-secondary" value="JOB-2026-001">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Specimen Number (#):</label>
+                                <input type="text" id="specimen_number" class="form-control form-control-sm bg-dark text-light border-secondary" value="SPEC-01">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Sampling Rate during Test:</label>
+                                <select id="sample_rate_ms" class="form-select form-select-sm bg-dark text-warning border-secondary fw-bold" onchange="updateSamplingRate()">
+                                    <option value="1000">1 Hz (1000 ms - Standard)</option>
+                                    <option value="500">2 Hz (500 ms - Fast)</option>
+                                    <option value="200" selected>5 Hz (200 ms - High Precision)</option>
+                                    <option value="100">10 Hz (100 ms - Ultra Speed)</option>
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">Design Limit Tolerance (in):</label>
+                                <input type="number" step="0.001" id="design_limit_in" class="form-control form-control-sm bg-dark text-light border-secondary" value="0.500">
+                            </div>
+                            <div class="d-grid gap-2 mt-3">
+                                <button type="button" id="btn-start" class="btn btn-success fw-bold py-2" onclick="startSession()">▶ START RECORDING (WEB)</button>
+                                <button type="button" id="btn-stop" class="btn btn-secondary fw-bold py-2" onclick="stopSession()" disabled>⏹ STOP RECORDING (WEB)</button>
+                                <button type="button" id="btn-zero" class="btn btn-outline-warning fw-bold py-2 mt-1" onclick="zeroSensors()">⚖ ZERO / TARE SENSORS</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="card card-custom p-3">
+                        <h5 class="text-info border-bottom border-secondary pb-2">⚡ System Telemetry</h5>
+                        <div class="row text-center mt-2">
+                            <div class="col-6 mb-3">
+                                <small class="text-secondary d-block">DIFF PRESSURE</small>
+                                <span id="val-press" class="fs-3 fw-bold text-warning">0.00</span> <small class="text-warning fw-bold">inH2O</small>
+                            </div>
+                            <div class="col-6 mb-3">
+                                <small class="text-secondary d-block">BATTERY VOLTAGE</small>
+                                <span id="val-bat" class="fs-4 fw-bold text-success">0.00</span> <small class="text-success fw-bold">V</small>
+                            </div>
+                            <div class="col-6 mb-3">
+                                <small class="text-secondary d-block">TEMP</small>
+                                <span id="val-temp" class="fs-4 fw-bold text-light">0.0</span> <small class="text-light fw-bold">°C</small>
+                            </div>
+                            <div class="col-6 mb-3">
+                                <small class="text-secondary d-block">RH HUMIDITY</small>
+                                <span id="val-rh" class="fs-4 fw-bold text-light">0.0</span> <small class="text-light fw-bold">%</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card card-custom p-3">
+                        <h5 class="text-info border-bottom border-secondary pb-2">📥 Export Test Report</h5>
+                        <div id="export-container">
+                            <p class="small text-secondary">Start and complete a test session to enable CSV report download.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="card card-custom p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="text-info m-0">📈 Live Differential Pressure Chart (inH2O)</h5>
+                            <small id="chart-status-press" class="text-secondary">Standby</small>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="pressureChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="card card-custom p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="text-info m-0" id="deflection-title">📉 Live Deflection Chart (12 Channels)</h5>
+                            <small id="chart-status-deflect" class="text-secondary">Standby</small>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-8">
+                                <div class="chart-container-large">
+                                    <canvas id="deflectionChart"></canvas>
+                                </div>
+                            </div>
+                            <div class="col-md-4 border-start border-secondary ps-2">
+                                <h6 class="text-info mb-2 text-center">SPI Channels Status</h6>
+                                <div id="live-channels-list" class="live-channels-container d-flex flex-column gap-2"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="calibration" role="tabpanel">
+            <div class="row">
+                <div class="col-lg-12">
+                    <div class="card card-custom p-4">
+                        <div class="d-flex justify-content-between align-items-center border-bottom border-secondary pb-3 mb-3">
+                            <div>
+                                <h4 class="text-info m-0">⚙️ CESI-S1000 Calibration Settings</h4>
+                                <small class="text-secondary">Configure resolution factors (mm/pulse)</small>
+                            </div>
+                            <button class="btn btn-success fw-bold px-4" onclick="saveCalibration()">💾 Save Calibration</button>
+                        </div>
+                        <div class="row g-3" id="cal-channels-grid"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let activeSessionId = 0;
+    let lastKnownSessionId = 0;
+    let currentChannelCount = 12;
+    
+    const channelColors = [
+        '#0dcaf0', '#ffc107', '#20c997', '#fd7e14', '#e83e8c', '#6f42c1',
+        '#0d6efd', '#198754', '#dc3545', '#f8f9fa', '#a3cfbb', '#ffe69c',
+        '#17a2b8', '#ffca28', '#38d9a9', '#ff922b', '#f06595', '#845ef7',
+        '#339af0', '#2b8a3e', '#f03e3e', '#e9ecef', '#c0eb75', '#ffd43b'
+    ];
+
+    const calGrid = document.getElementById('cal-channels-grid');
+    for (let i = 0; i < 24; i++) {
+        calGrid.innerHTML += `
+            <div class="col-md-3">
+                <div class="p-2 border border-secondary rounded bg-dark">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span style="color: ${channelColors[i]}; font-weight: bold; font-size: 0.85rem;">Channel ${i}</span>
+                        <small class="text-secondary">mm/pulse</small>
+                    </div>
+                    <input type="number" step="0.001" id="cal_ch${i}" class="form-control form-control-sm bg-secondary text-light border-0 fw-bold" value="0.040">
+                </div>
+            </div>
+        `;
+    }
+
+    const ctxPress = document.getElementById('pressureChart').getContext('2d');
+    const pressureChart = new Chart(ctxPress, {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'Diff Pressure (inH2O)', data: [], borderColor: '#ffc107', tension: 0.1, fill: false }] },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: '#888' } }, y: { ticks: { color: '#888' } } } }
+    });
+
+    let encoderDatasets = [];
+    function buildDatasets(count) {
+        encoderDatasets = [];
+        for (let i = 0; i < count; i++) {
+            encoderDatasets.push({
+                label: `Ch ${i}`,
+                data: [],
+                borderColor: channelColors[i % 24],
+                borderWidth: 1.8,
+                pointRadius: 1,
+                tension: 0.1,
+                fill: false
+            });
+        }
+    }
+    buildDatasets(12);
+
+    const ctxDeflect = document.getElementById('deflectionChart').getContext('2d');
+    let deflectionChart = new Chart(ctxDeflect, {
+        type: 'line',
+        data: { labels: [], datasets: encoderDatasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: true, position: 'bottom', labels: { color: '#e0e0e0', boxWidth: 10, padding: 6 } } },
+            scales: { x: { ticks: { color: '#888' } }, y: { ticks: { color: '#888' } } }
+        }
+    });
+
+    function updateChannelUI(count) {
+        if(currentChannelCount === count) return;
+        currentChannelCount = count;
+        document.getElementById('deflection-title').innerText = `📉 Live Deflection Chart (${count} Channels)`;
+        buildDatasets(count);
+        deflectionChart.data.datasets = encoderDatasets;
+        deflectionChart.update();
+    }
+
+    function updateSamplingRate() {
+        const rateMs = document.getElementById('sample_rate_ms').value;
+        fetch('/api/config/sample_rate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rate_ms: parseInt(rateMs) })
+        });
+    }
+
+    function startSession() {
+        const payload = {
+            test_number: document.getElementById('test_number').value,
+            client_name: document.getElementById('client_name').value,
+            job_number: document.getElementById('job_number').value,
+            specimen_number: document.getElementById('specimen_number').value,
+            design_limit_in: document.getElementById('design_limit_in').value,
+            rate_ms: parseInt(document.getElementById('sample_rate_ms').value)
+        };
+        fetch('/api/session/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+    }
+
+    function stopSession() {
+        fetch('/api/session/stop', { method: 'POST' });
+    }
+
+    function zeroSensors() {
+        fetch('/api/sensors/zero', { method: 'POST' })
+        .then(r => r.json())
+        .then(res => {
+            console.log("Sensors zeroed successfully");
+        });
+    }
+
+    function restartServices() {
+        if(confirm("Restart Ingestion and API services?")) {
+            fetch('/api/system/restart', { method: 'POST' });
+        }
+    }
+
+    setInterval(() => {
+        fetch('/api/status')
+        .then(r => r.json())
+        .then(data => {
+            if(data.services_health) {
+                document.getElementById('srv-ingest').innerHTML = data.services_health.ingest_service 
+                    ? '<span class="service-dot dot-active"></span>ONLINE' 
+                    : '<span class="service-dot dot-inactive"></span>OFFLINE';
+
+                document.getElementById('srv-api').innerHTML = data.services_health.api_service 
+                    ? '<span class="service-dot dot-active"></span>ONLINE' 
+                    : '<span class="service-dot dot-inactive"></span>OFFLINE';
+            }
+
+            const uartBadge = document.getElementById('uart-badge');
+            if(data.uart_active) {
+                uartBadge.className = 'badge bg-success badge-status';
+                uartBadge.innerText = `📡 ESP32 CONNECTED (${data.last_seen_sec}s ago)`;
+            } else {
+                uartBadge.className = 'badge bg-warning text-dark badge-status';
+                uartBadge.innerText = '⚠️ ESP32 DISCONNECTED';
+            }
+
+            const recBadge = document.getElementById('rec-badge');
+            const btnStart = document.getElementById('btn-start');
+            const btnStop = document.getElementById('btn-stop');
+            const exportContainer = document.getElementById('export-container');
+
+            activeSessionId = data.active_session_id;
+            if(data.last_session_id && data.last_session_id > 0) {
+                lastKnownSessionId = data.last_session_id;
+            }
+
+            if(data.is_recording) {
+                recBadge.className = 'badge bg-danger badge-status recording-pulse';
+                recBadge.innerText = '🔴 RECORDING (Session #' + activeSessionId + ')';
+                btnStart.disabled = true;
+                btnStart.className = 'btn btn-secondary fw-bold py-2';
+                btnStop.disabled = false;
+                btnStop.className = 'btn btn-danger fw-bold py-2 recording-pulse';
+            } else {
+                recBadge.className = 'badge bg-secondary badge-status';
+                recBadge.innerText = '⚪ STANDBY';
+                btnStart.disabled = false;
+                btnStart.className = 'btn btn-success fw-bold py-2';
+                btnStop.disabled = true;
+                btnStop.className = 'btn btn-secondary fw-bold py-2';
+
+                if(lastKnownSessionId > 0) {
+                    exportContainer.innerHTML = `<a href="/api/export/csv/${lastKnownSessionId}" class="btn btn-outline-info w-100 fw-bold">📥 Download CSV Report (Session #${lastKnownSessionId})</a>`;
+                }
+            }
+
+            if(data.last_sample) {
+                const s = data.last_sample;
+                document.getElementById('val-press').innerText = s.pressure_inh2o.toFixed(2);
+                document.getElementById('val-bat').innerText = s.battery_v.toFixed(2);
+                document.getElementById('val-temp').innerText = s.temperature_c.toFixed(1);
+                document.getElementById('val-rh').innerText = s.humidity_pct.toFixed(1);
+
+                if(s.encoders) {
+                    const totalCh = s.encoders.length;
+                    updateChannelUI(totalCh);
+
+                    const liveList = document.getElementById('live-channels-list');
+                    liveList.innerHTML = '';
+
+                    for(let i = 0; i < totalCh; i++) {
+                        const val = s.encoders[i];
+                        const isNC = (val === null || val === undefined);
+                        const valText = isNC ? 'NC' : val.toFixed(3) + ' in';
+                        const boxClass = isNC ? 'ch-box ch-disconnected d-flex justify-content-between align-items-center' : 'ch-box d-flex justify-content-between align-items-center';
+                        const textClass = isNC ? 'text-danger fw-bold' : 'text-light fw-bold';
+
+                        liveList.innerHTML += `
+                            <div class="${boxClass}">
+                                <span style="color: ${channelColors[i % 24]}; font-weight: bold;">Ch ${i}:</span>
+                                <span class="${textClass}">${valText}</span>
+                            </div>
+                        `;
+                    }
+
+                    if (data.is_recording) {
+                        const timeLabel = new Date().toLocaleTimeString();
+                        pressureChart.data.labels.push(timeLabel);
+                        pressureChart.data.datasets[0].data.push(s.pressure_inh2o);
+                        if(pressureChart.data.labels.length > 50) {
+                            pressureChart.data.labels.shift();
+                            pressureChart.data.datasets[0].data.shift();
+                        }
+                        pressureChart.update();
+
+                        deflectionChart.data.labels.push(timeLabel);
+                        for (let i = 0; i < totalCh; i++) {
+                            const val = s.encoders[i];
+                            deflectionChart.data.datasets[i].data.push(val !== null ? val : null);
+                        }
+                        if(deflectionChart.data.labels.length > 50) {
+                            deflectionChart.data.labels.shift();
+                            for (let i = 0; i < totalCh; i++) {
+                                deflectionChart.data.datasets[i].data.shift();
+                            }
+                        }
+                        deflectionChart.update();
+                    }
+                }
+            }
+        });
+    }, 1000);
+</script>
+</body>
+</html>

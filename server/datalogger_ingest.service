@@ -1,0 +1,16 @@
+[Unit]
+Description=ASTM E330 Datalogger UART Ingestion Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/orangepi/OrangeE330/server
+ExecStart=/home/orangepi/OrangeE330/server/virtu/bin/python3 /home/orangepi/OrangeE330/server/uart_ingest.py
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
